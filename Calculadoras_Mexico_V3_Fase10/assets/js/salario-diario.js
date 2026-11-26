@@ -46,12 +46,17 @@
       let r;
       try { r = calculate(Number(salary.value), period.value); }
       catch (error) { invalidate(error.message, Object.hasOwn(days, period.value) ? salary : period); return; }
+      const weeklyMonths = period.value === 'semanal' ? [
+        {label: 'Mes de referencia de 30 días', value: money(r.monthly30)},
+        {label: 'Promedio mensual (52 semanas ÷ 12)', value: money(r.monthly52)}
+      ] : [];
       showRows([
+        ...weeklyMonths,
         {label: 'Ingreso del periodo', value: money(Number(salary.value))},
         {label: 'Divisor', value: `${r.divisor} ${r.divisor === 1 ? 'día' : 'días'}`},
         {label: 'Equivalente de 7 días', value: money(r.weekly)},
         {label: 'Equivalente de 15 días', value: money(r.quincenal)},
-        {label: 'Equivalente de 30 días', value: money(r.monthly30)},
+        ...(!weeklyMonths.length ? [{label: 'Equivalente de 30 días', value: money(r.monthly30)}] : []),
         {label: 'Salario diario', value: money(r.daily), total: true}
       ], `${money(Number(salary.value))} ÷ ${r.divisor} = ${money(r.daily)} por día (redondeado a centavos). Las equivalencias conservan los decimales intermedios. No se calculan descuentos ni prestaciones; bruto o neto depende del importe capturado.`);
       const details = document.createElement('details');
@@ -86,8 +91,8 @@
       result.querySelector('.result-actions').before(details);
       // Preserve common result row semantics for history, CSV, comparison and sharing.
       const rows = result.querySelectorAll('.result-grid > .result-row');
-      rows[0]?.classList.add('salary-base-row');
-      rows[1]?.classList.add('salary-base-row');
+      rows[weeklyMonths.length]?.classList.add('salary-base-row');
+      rows[weeklyMonths.length + 1]?.classList.add('salary-base-row');
       const actions = result.querySelector('.result-actions');
       const extra = document.createElement('details'); extra.className = 'salary-extra-actions';
       const extraTitle = document.createElement('summary'); extraTitle.textContent = 'Enlace, escenarios y exportación';
