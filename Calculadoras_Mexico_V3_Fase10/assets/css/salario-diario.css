@@ -38,6 +38,7 @@ body.cm-salary-premium .salary-empty-formula{padding-top:24px;border-top:1px sol
 body.cm-salary-premium .result-heading{margin:0 0 20px}
 body.cm-salary-premium .result-heading>span{font-size:1rem;font-weight:500}
 body.cm-salary-premium .result-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media(min-width:521px){body.cm-salary-premium .result-grid.salary-weekly-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 body.cm-salary-premium .result-grid>.result-row{display:block;min-width:0;margin:0;padding:14px 10px;border:1px solid var(--line);background:var(--surface);border-radius:6px;font-size:.8rem}
 body.cm-salary-premium .result-grid>.result-row strong{display:block;font-weight:400;line-height:1.4}
 body.cm-salary-premium .result-grid>.result-row>span{display:block;text-align:left;font-size:1.05rem;line-height:1.4;margin-top:8px;font-weight:600;overflow-wrap:anywhere}

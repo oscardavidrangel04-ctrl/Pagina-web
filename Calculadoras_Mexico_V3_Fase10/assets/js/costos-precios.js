@@ -47,7 +47,9 @@
             {label:'Costo fijo por unidad (MXN)',value:fine(r.fixedUnit)},{label:'Costo variable por unidad (MXN)',value:fine(r.variableUnit)},
             {label:'Costo por unidad',value:money(r.unit),total:true}], 'Costo unitario antes de redondear: '+fine(r.unit)+' MXN. Los costos deben corresponder al mismo lote o periodo.');
           // The next tool accepts cents. Round upward explicitly to avoid losing a fraction of the unit cost.
-          link.href='/calculadoras/precio-venta.html?costo='+r.transferCost.toFixed(2)+'&costosExtra=0&aumento=30#calculadora';
+          link.href = '/calculadoras/precio-venta.html' + scenarioFragment({
+            costo: r.transferCost.toFixed(2), costosExtra: 0, aumento: 30
+          }, 'calculadora');
           next.hidden=r.transferCost>1e9;
         } else {
           const r=sellingPrice({cost:n('costo'),extra:n('costosExtra'),markup:n('aumento')});
@@ -55,7 +57,9 @@
             {label:'Costo total por unidad',value:money(r.totalCost)},{label:'Aumento solicitado sobre costo',value:r.markup+'%'},
             {label:'Utilidad agregada',value:money(r.profit)},{label:'Margen efectivo sobre venta',value:r.margin===null?'No definido: precio cero':r.margin.toFixed(4)+'%'},
             {label:'Precio de venta',value:money(r.sale),total:true}], 'Utilidad redondeada al centavo y sumada al costo. El margen se obtiene del precio mostrado. No añade IVA ni deduce costos no capturados.');
-          link.href='/calculadoras/margen-ganancia.html?margenModo=actual&costo='+r.totalCost.toFixed(2)+'&venta='+r.sale.toFixed(2)+'&margenObjetivo=30#calculadora';
+          link.href = '/calculadoras/margen-ganancia.html' + scenarioFragment({
+            margenModo: 'actual', costo: r.totalCost.toFixed(2), venta: r.sale.toFixed(2)
+          }, 'calculadora');
           next.hidden=r.sale<=0||r.sale>1e9||r.totalCost>1e9;
         }
       } catch(error) {showRows([{label:'Revisa los datos',value:error.message}]);}

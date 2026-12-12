@@ -2,13 +2,24 @@
 (function (root) {
   'use strict';
   const days = Object.freeze({mensual: 30, quincenal: 15, semanal: 7, diario: 1});
+  const annualPeriods = {
+    mensual: [12, '12 pagos mensuales iguales'],
+    quincenal: [24, '24 pagos quincenales iguales'],
+    semanal: [52, '52 pagos semanales iguales'],
+    diario: [365, '365 días al importe diario capturado']
+  };
   function calculate(amount, period) {
     if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > 1e12) {
       throw new RangeError('Ingresa un sueldo mayor que cero y de hasta 1,000,000,000,000 MXN.');
     }
     if (!Object.hasOwn(days, period)) throw new RangeError('Selecciona un periodo válido.');
+    if (Number(amount.toFixed(2)) !== amount) throw new RangeError('Escribe el sueldo con un máximo de dos decimales.');
     const divisor = days[period], daily = amount / divisor;
+    const [periodsPerYear, annualBasis] = annualPeriods[period];
+    const annualCents = BigInt(Math.round(amount * 100)) * BigInt(periodsPerYear);
+    const annualAmount = `${annualCents / 100n}.${String(annualCents % 100n).padStart(2, '0')}`;
     return {divisor, daily, weekly: daily * 7, quincenal: daily * 15,
+      annualAmount, annualBasis,
       monthly30: daily * 30, monthly365: daily * 365 / 12, monthly52: daily * 7 * 52 / 12,
       fourWeeklyPayments: daily * 7 * 4, fiveWeeklyPayments: daily * 7 * 5};
   }
@@ -47,8 +58,8 @@
       try { r = calculate(Number(salary.value), period.value); }
       catch (error) { invalidate(error.message, Object.hasOwn(days, period.value) ? salary : period); return; }
       const weeklyMonths = period.value === 'semanal' ? [
-        {label: 'Mes de referencia de 30 días', value: money(r.monthly30)},
-        {label: 'Promedio mensual (52 semanas ÷ 12)', value: money(r.monthly52)}
+        {label: 'Mes de 30 días (sueldo semanal ÷ 7 × 30)', value: money(r.monthly30)},
+        {label: 'Promedio mensual del año (sueldo semanal × 52 ÷ 12)', value: money(r.monthly52)}
       ] : [];
       showRows([
         ...weeklyMonths,
@@ -58,7 +69,8 @@
         {label: 'Equivalente de 15 días', value: money(r.quincenal)},
         ...(!weeklyMonths.length ? [{label: 'Equivalente de 30 días', value: money(r.monthly30)}] : []),
         {label: 'Salario diario', value: money(r.daily), total: true}
-      ], `${money(Number(salary.value))} ÷ ${r.divisor} = ${money(r.daily)} por día (redondeado a centavos). Las equivalencias conservan los decimales intermedios. No se calculan descuentos ni prestaciones; bruto o neto depende del importe capturado.`);
+      ], `${money(Number(salary.value))} ÷ ${r.divisor} = ${money(r.daily)} por día (redondeado a centavos). Las equivalencias conservan los decimales intermedios. No se calculan descuentos ni prestaciones; bruto o neto depende del importe capturado.`,
+      [[`Equivalente anual de referencia (${r.annualBasis})`, CM_MONEY_FORMAT.format(r.annualAmount)]]);
       const details = document.createElement('details');
       details.className = 'result-steps salary-monthly-methods';
       const summary = document.createElement('summary');
@@ -90,7 +102,9 @@
       }
       result.querySelector('.result-actions').before(details);
       // Preserve common result row semantics for history, CSV, comparison and sharing.
-      const rows = result.querySelectorAll('.result-grid > .result-row');
+      const grid = result.querySelector('.result-grid');
+      if (weeklyMonths.length) grid.classList.add('salary-weekly-grid');
+      const rows = grid.querySelectorAll(':scope > .result-row');
       rows[weeklyMonths.length]?.classList.add('salary-base-row');
       rows[weeklyMonths.length + 1]?.classList.add('salary-base-row');
       const actions = result.querySelector('.result-actions');

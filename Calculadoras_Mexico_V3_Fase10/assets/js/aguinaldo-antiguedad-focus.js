@@ -3,10 +3,18 @@
 
   function estimate(monthly, days, worked) {
     if (!Number.isFinite(monthly) || monthly <= 0 || monthly > 1e9 || Number(monthly.toFixed(2)) !== monthly) throw new Error('Captura un sueldo mensual positivo de hasta 1,000,000,000, con hasta dos decimales.');
-    if (!Number.isFinite(days) || days < 15 || days > 365) throw new Error('Captura entre 15 y 365 días de prestación anual; el tiempo parcial se indica por separado.');
+    if (!Number.isFinite(days) || days < 15 || days > 365 || !Number.isInteger(days * 2)) throw new Error('Captura de 15 a 365 días de prestación anual, en incrementos de medio día.');
     if (!Number.isInteger(worked) || worked < 1 || worked > 365) throw new Error('Captura entre 1 y 365 días computables enteros de 2026.');
     var daily = monthly / 30, annual = daily * days;
-    return {daily: daily, annual: annual, proportional: annual * worked / 365, minimum: daily * 15 * worked / 365};
+    // The comparison is between amounts payable in cents, each rounded once.
+    const monthlyCents = BigInt(Math.round(monthly * 100));
+    const divisor = 30n * 2n * 365n;
+    function proportionalCents(benefitDays) {
+      return Number((monthlyCents * BigInt(benefitDays * 2) * BigInt(worked) + divisor / 2n) / divisor);
+    }
+    const paidCents = proportionalCents(days), referenceCents = proportionalCents(15);
+    return {daily: daily, annual: annual, proportional: annual * worked / 365, minimum: daily * 15 * worked / 365,
+      roundedProportional: paidCents / 100, roundedMinimum: referenceCents / 100, difference: (paidCents - referenceCents) / 100};
   }
   if (typeof module === 'object' && module.exports) module.exports = {estimate: estimate};
   root.CMAguinaldoAntiguedad = {estimate: estimate};
@@ -37,13 +45,17 @@
       var worked = Number(workedDays.value);
       var value;
       try {value = estimate(monthly, days, worked);} catch (error) {return showError(error.message);}
-      var daily = value.daily, annual = value.annual, proportional = value.proportional;
+      var daily = value.daily, annual = value.annual, proportional = value.roundedProportional;
+      const fragment = scenarioFragment({
+        tipoSalario: 'fijo', periodoSalario: 'mensual', salario: monthly,
+        diasAguinaldo: days, modoAguinaldo: 'dias', diasTrabajados: worked
+      }, 'calculadora');
       result.classList.add('has-result');
       result.innerHTML =
         '<div class="aguinaldo-result-main"><div><span>Aguinaldo bruto estimado</span><strong>' + money(proportional) + '</strong></div><small>' + (worked === 365 ? 'Año completo' : worked + ' días trabajados') + '</small></div>' +
         '<div class="aguinaldo-result-details"><div><span>Salario diario</span><strong>' + money(daily) + '</strong></div><div><span>Aguinaldo anual</span><strong>' + money(annual) + '</strong></div><div><span>Proporción trabajada</span><strong>' + (worked / 365 * 100).toLocaleString('es-MX', { maximumFractionDigits: 2 }) + '%</strong></div></div>' +
-        '<p>Referencia con 15 días anuales: ' + money(value.minimum) + '. Diferencia de tu prestación: ' + money(proportional - value.minimum) + ' brutos.</p>' +
-        '<p><a href="/calculadoras/aguinaldo.html?tipoSalario=fijo&amp;periodoSalario=mensual&amp;salario=' + monthly + '&amp;diasAguinaldo=' + days + '&amp;modoAguinaldo=dias&amp;diasTrabajados=' + worked + '#calculadora">Continuar con este escenario en la calculadora de aguinaldo</a></p>';
+        '<p>Referencia con 15 días anuales: ' + money(value.roundedMinimum) + '. Diferencia de tu prestación: ' + money(value.difference) + ' brutos.</p>' +
+        '<p><a href="/calculadoras/aguinaldo.html' + fragment.replaceAll('&', '&amp;') + '">Continuar con este escenario en la calculadora de aguinaldo</a></p>';
       result.focus({ preventScroll: true });
     }
 

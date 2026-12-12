@@ -11,4 +11,25 @@
             <div><span>Persona que cubre toda la propina/cargo</span><strong>${money(data.payerWithTip)}</strong></div>
             <div><span>Cada una de las otras ${data.people - 1} personas</span><strong>${money(data.othersPay)}</strong></div>`;}else{splitDetails.innerHTML= `
             <div><span>Propina/cargo por persona</span><strong>${money(data.tipPerPerson)}</strong></div>
-            <div><span>Total exacto por persona</span><strong>${money(data.totalPerPerson)}</strong></div>`;}if(data.rounding!== 'exact'){const exact=data.splitMode=== 'one-tip'&&data.people>1?data.payerWithTip:data.totalPerPerson;const rounded=data.splitMode=== 'one-tip'&&data.people>1?data.roundedPrimary:data.roundedEqual;const diff=rounded-exact;splitDetails.insertAdjacentHTML('beforeend', `<div class="is-rounding"><span>Pago redondeado de referencia</span><strong>${money(rounded)}</strong><small>${diff === 0 ? 'Sin diferencia' : `${diff>0? '+': ''}${money(diff)}respecto al exacto`}</small></div>`);}}renderComparison(data.bill,data.people);lastSummary=buildSummary(data);}};copyBtn?.addEventListener('click',async()=>{if(!lastSummary)return;try{await navigator.clipboard.writeText(lastSummary);if(copyStatus)copyStatus.textContent= 'Resumen copiado';}catch{if(copyStatus)copyStatus.textContent= 'No se pudo copiar automáticamente';}});shareBtn?.addEventListener('click',async()=>{if(!lastSummary)return;if(navigator.share){try{await navigator.share({title:'Cálculo de propina',text:lastSummary});if(copyStatus)copyStatus.textContent= 'Resultado compartido';}catch{}}else{try{await navigator.clipboard.writeText(lastSummary);if(copyStatus)copyStatus.textContent= 'Resumen copiado para compartir';}catch{if(copyStatus)copyStatus.textContent= 'No se pudo compartir automáticamente';}}});[bill,people,pct,amountInput,targetInput,serviceAmount,splitMode,rounding].forEach(el=>{el?.addEventListener('input',scheduleLiveCalc);el?.addEventListener('change',scheduleLiveCalc);});updateModeUI(activeMode());syncPreset();if(serviceGroup)serviceGroup.hidden=!serviceIncluded?.checked;scheduleLiveCalc();})();
+            <div><span>Total exacto por persona</span><strong>${money(data.totalPerPerson)}</strong></div>`;}if(data.rounding!== 'exact'){const exact=data.splitMode=== 'one-tip'&&data.people>1?data.payerWithTip:data.totalPerPerson;const rounded=data.splitMode=== 'one-tip'&&data.people>1?data.roundedPrimary:data.roundedEqual;const diff=rounded-exact;splitDetails.insertAdjacentHTML('beforeend', `<div class="is-rounding"><span>Pago redondeado de referencia</span><strong>${money(rounded)}</strong><small>${diff === 0 ? 'Sin diferencia' : `${diff>0? '+': ''}${money(diff)}respecto al exacto`}</small></div>`);}}renderComparison(data.bill,data.people);lastSummary=buildSummary(data);}};copyBtn?.addEventListener('click',async()=>{if(!lastSummary)return;try{await navigator.clipboard.writeText(lastSummary);if(copyStatus)copyStatus.textContent= 'Resumen copiado';}catch{if(copyStatus)copyStatus.textContent= 'No se pudo copiar automáticamente';}});shareBtn?.addEventListener('click',async()=>{if(!lastSummary)return;if(navigator.share){try{await navigator.share({title:'Cálculo de propina',text:lastSummary});if(copyStatus)copyStatus.textContent= 'Resultado compartido';}catch{}}else{try{await navigator.clipboard.writeText(lastSummary);if(copyStatus)copyStatus.textContent= 'Resumen copiado para compartir';}catch{if(copyStatus)copyStatus.textContent= 'No se pudo compartir automáticamente';}}});[bill,people,pct,amountInput,targetInput,serviceAmount,splitMode,rounding].forEach(el=>{el?.addEventListener('input',scheduleLiveCalc);el?.addEventListener('change',scheduleLiveCalc);});function syncTipControls(mode) {
+  updateModeUI(mode);
+  syncPreset();
+  if (serviceGroup) serviceGroup.hidden = !serviceIncluded?.checked;
+}
+function initialize() {
+  const shared = location.hash.startsWith('#escenario?')
+    ? new URLSearchParams(location.hash.slice('#escenario?'.length)) : null;
+  const mode = shared?.get('tipMode');
+  syncTipControls(['percent', 'amount', 'target'].includes(mode) ? mode : activeMode());
+  scheduleLiveCalc();
+}
+// Deferred scripts run while the document is interactive, before shared form restoration.
+if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', initialize, {once:true});
+else initialize();
+document.addEventListener('click', event => {
+  if (!event.target.closest('[data-form-reset]')) return;
+  clearTimeout(liveTimer);
+  // The shared reset listener restores the inputs during the same click.
+  queueMicrotask(() => syncTipControls('percent'));
+});
+})();
