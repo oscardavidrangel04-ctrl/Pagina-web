@@ -8,6 +8,12 @@
     semanal: [52, '52 pagos semanales iguales'],
     diario: [365, '365 días al importe diario capturado']
   };
+  // Redondear cada importe final, nunca la cuota diaria intermedia.
+  function pesos(cents, numerator, denominator = 1) {
+    const divisor = BigInt(denominator);
+    const rounded = (cents * BigInt(numerator) + divisor / 2n) / divisor;
+    return `${rounded / 100n}.${String(rounded % 100n).padStart(2, '0')}`;
+  }
   function calculate(amount, period) {
     if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > 1e12) {
       throw new RangeError('Ingresa un sueldo mayor que cero y de hasta 1,000,000,000,000 MXN.');
@@ -16,10 +22,16 @@
     if (Number(amount.toFixed(2)) !== amount) throw new RangeError('Escribe el sueldo con un máximo de dos decimales.');
     const divisor = days[period], daily = amount / divisor;
     const [periodsPerYear, annualBasis] = annualPeriods[period];
-    const annualCents = BigInt(Math.round(amount * 100)) * BigInt(periodsPerYear);
-    const annualAmount = `${annualCents / 100n}.${String(annualCents % 100n).padStart(2, '0')}`;
+    const cents = BigInt(Math.round(amount * 100));
+    const annualAmount = pesos(cents, periodsPerYear);
+    const amounts = {
+      daily: pesos(cents, 1, divisor), weekly: pesos(cents, 7, divisor),
+      quincenal: pesos(cents, 15, divisor), monthly30: pesos(cents, 30, divisor),
+      monthly365: pesos(cents, 365, divisor * 12), monthly52: pesos(cents, 7 * 52, divisor * 12),
+      fourWeeklyPayments: pesos(cents, 28, divisor), fiveWeeklyPayments: pesos(cents, 35, divisor)
+    };
     return {divisor, daily, weekly: daily * 7, quincenal: daily * 15,
-      annualAmount, annualBasis,
+      annualAmount, annualBasis, amounts,
       monthly30: daily * 30, monthly365: daily * 365 / 12, monthly52: daily * 7 * 52 / 12,
       fourWeeklyPayments: daily * 7 * 4, fiveWeeklyPayments: daily * 7 * 5};
   }
@@ -57,19 +69,20 @@
       let r;
       try { r = calculate(Number(salary.value), period.value); }
       catch (error) { invalidate(error.message, Object.hasOwn(days, period.value) ? salary : period); return; }
+      const exact = r.amounts;
       const weeklyMonths = period.value === 'semanal' ? [
-        {label: 'Mes de 30 días (sueldo semanal ÷ 7 × 30)', value: money(r.monthly30)},
-        {label: 'Promedio mensual del año (sueldo semanal × 52 ÷ 12)', value: money(r.monthly52)}
+        {label: 'Mes de 30 días (sueldo semanal ÷ 7 × 30)', value: CM_MONEY_FORMAT.format(exact.monthly30)},
+        {label: 'Promedio mensual del año (sueldo semanal × 52 ÷ 12)', value: CM_MONEY_FORMAT.format(exact.monthly52)}
       ] : [];
       showRows([
         ...weeklyMonths,
         {label: 'Ingreso del periodo', value: money(Number(salary.value))},
         {label: 'Divisor', value: `${r.divisor} ${r.divisor === 1 ? 'día' : 'días'}`},
-        {label: 'Equivalente de 7 días', value: money(r.weekly)},
-        {label: 'Equivalente de 15 días', value: money(r.quincenal)},
-        ...(!weeklyMonths.length ? [{label: 'Equivalente de 30 días', value: money(r.monthly30)}] : []),
-        {label: 'Salario diario', value: money(r.daily), total: true}
-      ], `${money(Number(salary.value))} ÷ ${r.divisor} = ${money(r.daily)} por día (redondeado a centavos). Las equivalencias conservan los decimales intermedios. No se calculan descuentos ni prestaciones; bruto o neto depende del importe capturado.`,
+        {label: 'Equivalente de 7 días', value: CM_MONEY_FORMAT.format(exact.weekly)},
+        {label: 'Equivalente de 15 días', value: CM_MONEY_FORMAT.format(exact.quincenal)},
+        ...(!weeklyMonths.length ? [{label: 'Equivalente de 30 días', value: CM_MONEY_FORMAT.format(exact.monthly30)}] : []),
+        {label: 'Salario diario', value: CM_MONEY_FORMAT.format(exact.daily), total: true}
+      ], `${money(Number(salary.value))} ÷ ${r.divisor} = ${CM_MONEY_FORMAT.format(exact.daily)} por día (redondeado a centavos). Las equivalencias conservan los decimales intermedios. No se calculan descuentos ni prestaciones; bruto o neto depende del importe capturado.`,
       [[`Equivalente anual de referencia (${r.annualBasis})`, CM_MONEY_FORMAT.format(r.annualAmount)]]);
       const details = document.createElement('details');
       details.className = 'result-steps salary-monthly-methods';
@@ -77,13 +90,13 @@
       summary.textContent = 'Comparar 30 días y promedios mensuales anuales';
       details.append(summary);
       for (const [label, value, formula] of [
-        ['Mes de referencia de 30 días', r.monthly30, 'sueldo del periodo ÷ divisor × 30'],
-        ['Promedio mensual de 365 días / 12', r.monthly365, 'sueldo del periodo ÷ divisor × 365 ÷ 12'],
-        ['Promedio mensual de 52 semanas / 12', r.monthly52, 'sueldo del periodo ÷ divisor × 7 × 52 ÷ 12']
+        ['Mes de referencia de 30 días', exact.monthly30, 'sueldo del periodo ÷ divisor × 30'],
+        ['Promedio mensual de 365 días / 12', exact.monthly365, 'sueldo del periodo ÷ divisor × 365 ÷ 12'],
+        ['Promedio mensual de 52 semanas / 12', exact.monthly52, 'sueldo del periodo ÷ divisor × 7 × 52 ÷ 12']
       ]) {
         const row = document.createElement('div'); row.className = 'result-row';
         const name = document.createElement('strong'); name.textContent = label;
-        const amount = document.createElement('span'); amount.textContent = money(value);
+        const amount = document.createElement('span'); amount.textContent = CM_MONEY_FORMAT.format(value);
         row.append(name, amount); details.append(row);
         const operation = document.createElement('p'); operation.textContent = formula; details.append(operation);
       }
@@ -93,10 +106,10 @@
       details.append(note, guide);
       if (period.value === 'semanal') {
         const heading = document.createElement('h3'); heading.textContent = 'Si recibes cuatro o cinco pagos semanales iguales'; details.append(heading);
-        for (const [count, value] of [[4, r.fourWeeklyPayments], [5, r.fiveWeeklyPayments]]) {
+        for (const [count, value] of [[4, exact.fourWeeklyPayments], [5, exact.fiveWeeklyPayments]]) {
           const row = document.createElement('div'); row.className = 'result-row'; row.dataset.weeklyPayments = String(count);
           const label = document.createElement('strong'); label.textContent = `${count} pagos de ${money(Number(salary.value))}`;
-          const total = document.createElement('span'); total.textContent = money(value); row.append(label, total); details.append(row);
+          const total = document.createElement('span'); total.textContent = CM_MONEY_FORMAT.format(value); row.append(label, total); details.append(row);
         }
         const cashNote = document.createElement('p'); cashNote.textContent = 'Cuenta las fechas de pago del mes. Estas sumas suponen depósitos constantes del importe capturado: no son un mes de 30 días ni un promedio anual. Si capturaste bruto, tampoco representan el dinero neto que llegará a tu cuenta.'; details.append(cashNote);
       }

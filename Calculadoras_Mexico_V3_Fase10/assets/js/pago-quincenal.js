@@ -20,7 +20,8 @@
     const payments = [[24, halfMonth], [26, fortnight], [27, fortnight]].map(([count, installment]) => ({
       count, amount: pesos(installment), total: pesos(BigInt(count) * installment)
     }));
-    return {monthly, daily, quincenal, catorcenal, payments,
+    const dailyAmount = pesos(period === 'mensual' ? (cents + 15n) / 30n : cents);
+    return {monthly, daily, quincenal, catorcenal, payments, dailyAmount,
       payments24: Number(payments[0].total), payments26: Number(payments[1].total), payments27: Number(payments[2].total)};
   }
   if (typeof module === 'object' && module.exports) module.exports = {calculate};
@@ -49,20 +50,22 @@
       let r;
       try { r = calculate(Number(salary.value), period.value); }
       catch (error) { fail(error.message, ['mensual', 'diario'].includes(period.value) ? salary : period); return; }
+      const quincena = CM_MONEY_FORMAT.format(r.payments[0].amount);
+      const catorcena = CM_MONEY_FORMAT.format(r.payments[1].amount);
       const operation = period.value === 'mensual'
-        ? `${money(Number(salary.value))} mensuales ÷ 2 = ${money(r.quincenal)} por quincena. La referencia diaria usa mensual ÷ 30.`
-        : `${money(Number(salary.value))} diarios × 15 = ${money(r.quincenal)} por quincena. La referencia mensual usa diario × 30.`;
+        ? `${money(Number(salary.value))} mensuales ÷ 2 = ${quincena} por quincena. La referencia diaria usa mensual ÷ 30.`
+        : `${money(Number(salary.value))} diarios × 15 = ${quincena} por quincena. La referencia mensual usa diario × 30.`;
       showRows([
         {label: 'Salario mensual', value: money(r.monthly)},
-        {label: 'Salario diario', value: money(r.daily)},
-        {label: 'Pago quincenal', value: money(r.quincenal), total: true}
+        {label: 'Salario diario', value: CM_MONEY_FORMAT.format(r.dailyAmount)},
+        {label: 'Pago quincenal', value: quincena, total: true}
       ], `${operation} Todos los importes son brutos de referencia: no se descuentan ISR, IMSS ni otros conceptos. Los decimales intermedios se conservan; se muestran centavos al final.`);
       const details = document.createElement('details'); details.className = 'result-steps quincenal-comparison';
       const summary = document.createElement('summary'); summary.textContent = 'Comparar la misma cuota diaria en 14 y 15 días'; details.append(summary);
-      for (const [label, value] of [['Referencia bruta de 14 días', r.catorcenal], ['Referencia bruta de 15 días', r.quincenal]]) {
+      for (const [label, value] of [['Referencia bruta de 14 días', catorcena], ['Referencia bruta de 15 días', quincena]]) {
         const row = document.createElement('div'); row.className = 'result-row';
         const strong = document.createElement('strong'); strong.textContent = label;
-        const span = document.createElement('span'); span.textContent = money(value);
+        const span = document.createElement('span'); span.textContent = value;
         row.append(strong, span); details.append(row);
       }
       const note = document.createElement('p');
