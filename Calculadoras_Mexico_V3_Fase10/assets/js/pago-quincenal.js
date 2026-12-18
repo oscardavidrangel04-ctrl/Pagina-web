@@ -33,10 +33,30 @@
     const salary = document.getElementById('salario');
     const period = document.getElementById('periodo');
     const result = document.getElementById('resultado');
-    const params = new URLSearchParams(location.search);
+    const scenario = '#escenario?';
+    const params = new URLSearchParams(location.hash.startsWith(scenario)
+      ? location.hash.slice(scenario.length) : location.search);
     // Old shared links predate this selector and always mean monthly gross pay.
     // common.js restores controls first, then schedules the automatic calculation.
     if (params.has('salario') && !params.has('periodo')) period.value = 'mensual';
+    // Use the same shareable links for table examples and the $275 exercise.
+    // A normal click can calculate locally without reloading the page.
+    for (const link of document.querySelectorAll('main a[href*="#escenario?"]')) {
+      if (link.origin !== location.origin || link.pathname !== location.pathname) continue;
+      link.addEventListener('click', event => {
+        if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
+            event.shiftKey || event.altKey) return;
+        const example = new URLSearchParams(link.hash.slice(scenario.length));
+        const basis = example.get('periodo');
+        if (!example.has('salario') || !['mensual', 'diario'].includes(basis)) return;
+        event.preventDefault();
+        if (link.href !== location.href) history.pushState(null, '', link.href);
+        salary.value = example.get('salario');
+        period.value = basis;
+        document.getElementById('calculadora').scrollIntoView();
+        form.requestSubmit();
+      });
+    }
     const fail = (message, field) => {
       result.removeAttribute('data-ready'); result.textContent = message;
       field.setAttribute('aria-invalid', 'true'); field.focus();
