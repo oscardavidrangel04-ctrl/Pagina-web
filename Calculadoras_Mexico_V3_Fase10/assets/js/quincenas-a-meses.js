@@ -21,7 +21,7 @@
     const monthLabel = value / 2 === 1 ? 'mes' : 'meses';
     const yearLabel = value / 24 === 1 ? 'año' : 'años';
     const heading = document.createElement('h3');
-    heading.textContent = `Equivalencia de ${q} quincenas`;
+    heading.textContent = `Equivalencia de ${q} ${value === 1 ? 'quincena' : 'quincenas'}`;
     const total = document.createElement('p');
     total.className = 'duration-total';
     const months = document.createElement('strong');
@@ -30,6 +30,20 @@
     const explanation = document.createElement('p');
     explanation.textContent = `${q} ÷ 2 = ${m} ${monthLabel}. ${q} ÷ 24 = ${y} ${yearLabel}. Valores mostrados con hasta seis decimales.`;
     result.replaceChildren(heading, total, explanation);
+    // Express whole payment counts without rounding a fraction of a year.
+    if (Number.isInteger(value) && value > 0 && value % 24 !== 0) {
+      const years = Math.floor(value / 24);
+      const monthsLeft = Math.floor((value % 24) / 2);
+      const parts = [];
+      if (years) parts.push(`${years} ${years === 1 ? 'año' : 'años'}`);
+      if (monthsLeft) parts.push(`${monthsLeft} ${monthsLeft === 1 ? 'mes' : 'meses'}`);
+      if (value % 2) parts.push('1 quincena');
+      if (parts.length > 1) {
+        const exact = document.createElement('p');
+        exact.textContent = new Intl.ListFormat('es-MX').format(parts) + ' con dos pagos al mes.';
+        total.after(exact);
+      }
+    }
   }
   form.addEventListener('submit', event => { event.preventDefault(); calculate(); });
   form.addEventListener('reset', () => {
@@ -47,4 +61,13 @@
       calculate();
     });
   });
+  // Activate only after all controls are ready.
+  form.removeAttribute('inert');
+  const requested = new URLSearchParams(location.search).get('quincenas');
+  if (requested !== null) {
+    input.value = requested;
+    calculate();
+  } else if (input.value !== input.defaultValue) {
+    calculate();
+  }
 })();

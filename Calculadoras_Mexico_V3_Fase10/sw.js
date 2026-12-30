@@ -20,7 +20,9 @@ function prohibitsStorage(response) {
 async function installCore() {
   const cache = await caches.open(CACHE);
   await Promise.all(CORE.map(async path => {
-    const response = await fetch(path, {cache: 'reload'});
+    const reusable = /^(?:\/styles-|\/assets\/(?:js|css|fonts|img)\/)/.test(path)
+      && !/monetization|affiliate/.test(path);
+    const response = await fetch(path, {cache: reusable ? 'default' : 'reload'});
     if (!response.ok || response.redirected) throw new Error('Offline resource unavailable: ' + path);
     if (prohibitsStorage(response)) {
       await cache.delete(path);

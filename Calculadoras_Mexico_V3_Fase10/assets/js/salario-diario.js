@@ -51,6 +51,71 @@
     period.addEventListener('change', syncPeriod);
     syncPeriod();
     document.querySelector('[data-form-reset]')?.addEventListener('click', () => setTimeout(syncPeriod, 0));
+    // Examples work as standalone fragment links or in-place calculations.
+    // Keep private inputs in this document, not in history.state.
+    const scenario = '#escenario?';
+    const snapshots = new Map();
+    function readExample(hash) {
+      const params = new URLSearchParams(hash.slice(scenario.length));
+      const amount = params.get('salario'), basis = params.get('periodo');
+      if (!amount || amount.length > 80 || !Object.hasOwn(days, basis)) return null;
+      return {amount, basis};
+    }
+    function applyExample(example) {
+      clearTimeout(root.saveCalculatorForm?.timer);
+      salary.value = example.amount;
+      period.value = example.basis;
+      syncPeriod();
+      form.requestSubmit();
+    }
+    for (const link of document.querySelectorAll('main a[href*="#escenario?"]')) {
+      if (link.origin !== location.origin || link.pathname !== location.pathname) continue;
+      link.addEventListener('click', event => {
+        if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey ||
+            event.shiftKey || event.altKey || !root.saveCalculatorForm) return;
+        const example = readExample(link.hash);
+        if (!example) return;
+        event.preventDefault();
+        if (link.href !== location.href) {
+          const ready = result.dataset.ready === 'true';
+          const id = snapshots.has(history.state?.salarioOrigin)
+            ? history.state.salarioOrigin : snapshots.size + 1;
+          snapshots.set(id, {url: location.href, amount: salary.value, basis: period.value,
+            invalid: [salary, period].filter(field => field.getAttribute('aria-invalid') === 'true'),
+            ready, preview: ready ? null : [...result.childNodes]});
+          history.replaceState({...history.state, salarioExample: true, salarioOrigin: id}, '');
+          history.pushState({salarioExample: true}, '', link.href);
+        }
+        document.getElementById('calculadora')?.scrollIntoView();
+        applyExample(example);
+      });
+    }
+    root.addEventListener('popstate', event => {
+      if (!event.state?.salarioExample) return;
+      clearTimeout(root.saveCalculatorForm?.timer);
+      const destination = location.href;
+      // Browser history can restore controls after dispatching popstate.
+      setTimeout(() => {
+        if (location.href !== destination) return;
+        const previous = snapshots.get(event.state.salarioOrigin);
+        if (previous?.url === destination) {
+          if (previous.ready) return applyExample(previous);
+          salary.value = previous.amount;
+          period.value = previous.basis;
+          syncPeriod();
+          for (const field of [salary, period]) {
+            if (previous.invalid.includes(field)) field.setAttribute('aria-invalid', 'true');
+            else field.removeAttribute('aria-invalid');
+          }
+          result.removeAttribute('data-ready');
+          result.replaceChildren(...previous.preview);
+          return;
+        }
+        const example = location.hash.startsWith(scenario) && readExample(location.hash);
+        if (example) applyExample(example);
+        else location.reload();
+      }, 0);
+    });
     const invalidate = (message, field) => {
       result.replaceChildren();
       const notice = document.createElement('p');
@@ -87,7 +152,9 @@
       const details = document.createElement('details');
       details.className = 'result-steps salary-monthly-methods';
       const summary = document.createElement('summary');
-      summary.textContent = 'Comparar 30 días y promedios mensuales anuales';
+      summary.textContent = period.value === 'semanal'
+        ? `4 pagos suman ${CM_MONEY_FORMAT.format(exact.fourWeeklyPayments)} y 5 suman ${CM_MONEY_FORMAT.format(exact.fiveWeeklyPayments)}. Comparar con el promedio mensual`
+        : 'Comparar 30 días y promedios mensuales anuales';
       details.append(summary);
       for (const [label, value, formula] of [
         ['Mes de referencia de 30 días', exact.monthly30, 'sueldo del periodo ÷ divisor × 30'],

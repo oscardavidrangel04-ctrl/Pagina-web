@@ -21,7 +21,9 @@
       count, amount: pesos(installment), total: pesos(BigInt(count) * installment)
     }));
     const dailyAmount = pesos(period === 'mensual' ? (cents + 15n) / 30n : cents);
-    return {monthly, daily, quincenal, catorcenal, payments, dailyAmount,
+    // For an odd number of cents, also show a split that preserves the monthly total.
+    const remainderPayment = period === 'mensual' && cents % 2n ? pesos(cents - halfMonth) : null;
+    return {monthly, daily, quincenal, catorcenal, payments, dailyAmount, remainderPayment,
       payments24: Number(payments[0].total), payments26: Number(payments[1].total), payments27: Number(payments[2].total)};
   }
   if (typeof module === 'object' && module.exports) module.exports = {calculate};
@@ -39,6 +41,47 @@
     // Old shared links predate this selector and always mean monthly gross pay.
     // common.js restores controls first, then schedules the automatic calculation.
     if (params.has('salario') && !params.has('periodo')) period.value = 'mensual';
+    // Keep the user's original calculation in this document only. No earnings
+    // are added to history.state or the URL when returning from a table example.
+    // An in-page jump (for example to ISR) can start a second set of examples.
+    // Each history entry gets a separate snapshot, kept in memory only.
+    const originals = new Map();
+    function applyExample(example) {
+      clearTimeout(root.saveCalculatorForm?.timer);
+      salary.value = example.get('salario');
+      period.value = example.get('periodo') ?? 'mensual';
+      form.requestSubmit();
+    }
+    root.addEventListener('popstate', event => {
+      if (!event.state?.quincenalExample) return;
+      clearTimeout(root.saveCalculatorForm?.timer);
+      const destination = location.href;
+      // Wait for the browser to finish restoring its own form controls.
+      setTimeout(() => {
+        if (location.href !== destination) return;
+        const previous = originals.get(event.state.quincenalOrigin);
+        if (previous?.url === destination) {
+          salary.value = previous.amount;
+          period.value = previous.period;
+          if (previous.ready) form.requestSubmit();
+          else {
+            for (const field of [salary, period]) {
+              if (previous.invalid.includes(field.id)) field.setAttribute('aria-invalid', 'true');
+              else field.removeAttribute('aria-invalid');
+            }
+            result.removeAttribute('data-ready');
+            result.replaceChildren(...previous.preview);
+          }
+        } else if (location.hash.startsWith(scenario)) {
+          const example = new URLSearchParams(location.hash.slice(scenario.length));
+          if (!example.get('salario')) return location.reload();
+          applyExample(example);
+        } else {
+          // A full reload or a restored tab no longer has the in-memory snapshot.
+          location.reload();
+        }
+      }, 0);
+    });
     // Use the same shareable links for table examples and the $275 exercise.
     // A normal click can calculate locally without reloading the page.
     for (const link of document.querySelectorAll('main a[href*="#escenario?"]')) {
@@ -48,13 +91,20 @@
             event.shiftKey || event.altKey) return;
         const example = new URLSearchParams(link.hash.slice(scenario.length));
         const basis = example.get('periodo');
-        if (!example.has('salario') || !['mensual', 'diario'].includes(basis)) return;
+        if (!root.saveCalculatorForm || !example.get('salario') || !['mensual', 'diario'].includes(basis)) return;
         event.preventDefault();
-        if (link.href !== location.href) history.pushState(null, '', link.href);
-        salary.value = example.get('salario');
-        period.value = basis;
+        if (link.href !== location.href) {
+          const ready = result.dataset.ready === 'true';
+          const id = originals.has(history.state?.quincenalOrigin)
+            ? history.state.quincenalOrigin : originals.size + 1;
+          originals.set(id, {url: location.href, amount: salary.value, period: period.value,
+            invalid: [salary, period].filter(field => field.getAttribute('aria-invalid') === 'true').map(field => field.id),
+            ready, preview: ready ? null : [...result.childNodes]});
+          history.replaceState({...history.state, quincenalExample: true, quincenalOrigin: id}, '');
+          history.pushState({quincenalExample: true}, '', link.href);
+        }
         document.getElementById('calculadora').scrollIntoView();
-        form.requestSubmit();
+        applyExample(example);
       });
     }
     const fail = (message, field) => {
@@ -80,6 +130,12 @@
         {label: 'Salario diario', value: CM_MONEY_FORMAT.format(r.dailyAmount)},
         {label: 'Pago quincenal', value: quincena, total: true}
       ], `${operation} Todos los importes son brutos de referencia: no se descuentan ISR, IMSS ni otros conceptos. Los decimales intermedios se conservan; se muestran centavos al final.`);
+      if (r.remainderPayment !== null) {
+        const split = document.createElement('p');
+        split.className = 'quincenal-split';
+        split.textContent = `Para que los dos pagos sumen ${money(r.monthly)}, una opción es repartir ${quincena} y ${CM_MONEY_FORMAT.format(r.remainderPayment)}. Si redondeas ambos hacia arriba, sumas un centavo de más.`;
+        result.querySelector('.result-grid').after(split);
+      }
       const details = document.createElement('details'); details.className = 'result-steps quincenal-comparison';
       const summary = document.createElement('summary'); summary.textContent = 'Comparar la misma cuota diaria en 14 y 15 días'; details.append(summary);
       for (const [label, value] of [['Referencia bruta de 14 días', catorcena], ['Referencia bruta de 15 días', quincena]]) {
