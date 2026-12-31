@@ -46,11 +46,50 @@
     const result = document.getElementById('resultado');
     const periodHint = document.getElementById('salary-divisor');
     const syncPeriod = () => {
-      if (periodHint) periodHint.textContent = `${period.options[period.selectedIndex]?.text || 'Periodo'} · divide entre ${days[period.value] || '—'} ${days[period.value] === 1 ? 'día' : 'días'}`;
+      const divisor = days[period.value];
+      const hint = divisor === 1 ? 'Diario' : `${period.options[period.selectedIndex]?.text || 'Periodo'} · divide entre ${divisor || '—'} días`;
+      const preview = divisor && salary.validity.valid
+        ? ` = ${CM_MONEY_FORMAT.format(calculate(salary.valueAsNumber, period.value).amounts.daily)} al día` : '';
+      periodHint.textContent = preview && divisor !== 1
+        ? `${money(salary.valueAsNumber)} ÷ ${divisor} días${preview}`
+        : hint + preview;
     };
     period.addEventListener('change', syncPeriod);
     syncPeriod();
-    document.querySelector('[data-form-reset]')?.addEventListener('click', () => setTimeout(syncPeriod, 0));
+    document.querySelector('[data-form-reset]')?.addEventListener('click', () => setTimeout(() => {
+      syncPeriod();
+      document.getElementById('salario-error')?.remove();
+      salary.setAttribute('aria-describedby', 'salary-period-help');
+    }, 0));
+
+    function weeklyCalendar(exact, pay) {
+      const panel = document.getElementById('weekly-dates').content.firstElementChild.cloneNode(true);
+      const month = panel.querySelector('[data-month]');
+      const weekday = panel.querySelector('[data-weekday]');
+      const now = new Date();
+      const format = new Intl.DateTimeFormat('es-MX', {month: 'long', year: 'numeric', timeZone: 'UTC'});
+      for (let offset = -12; offset <= 24; offset++) {
+        const date = new Date(Date.UTC(now.getFullYear(), now.getMonth() + offset, 1));
+        month.add(new Option(format.format(date), date.toISOString().slice(0, 7), offset === 0, offset === 0));
+      }
+      function update() {
+        const [year, m] = month.value.split('-').map(Number);
+        const daysInMonth = new Date(Date.UTC(year, m, 0)).getUTCDate();
+        const firstDay = new Date(Date.UTC(year, m - 1, 1)).getUTCDay();
+        const dates = [];
+        for (let day = 1 + (Number(weekday.value) - firstDay + 7) % 7; day <= daysInMonth; day += 7) {
+          dates.push(day);
+        }
+        const total = dates.length === 5 ? exact.fiveWeeklyPayments : exact.fourWeeklyPayments;
+        panel.querySelector('[data-sum]').textContent = `${dates.length} pagos × ${pay} = ${CM_MONEY_FORMAT.format(total)}`;
+        panel.querySelector('[data-dates]').textContent = `Fechas de cobro en ${month.selectedOptions[0].text} — ${dates.join(', ')}.`;
+      }
+      // These controls only explore the current result, never edit the saved salary.
+      panel.addEventListener('input', event => event.stopPropagation());
+      panel.addEventListener('change', event => { event.stopPropagation(); update(); });
+      update();
+      return panel;
+    }
     // Examples work as standalone fragment links or in-place calculations.
     // Keep private inputs in this document, not in history.state.
     const scenario = '#escenario?';
@@ -66,7 +105,7 @@
       salary.value = example.amount;
       period.value = example.basis;
       syncPeriod();
-      form.requestSubmit();
+      form.querySelector('.calc-button').click();
     }
     for (const link of document.querySelectorAll('main a[href*="#escenario?"]')) {
       if (link.origin !== location.origin || link.pathname !== location.pathname) continue;
@@ -109,6 +148,7 @@
           }
           result.removeAttribute('data-ready');
           result.replaceChildren(...previous.preview);
+          if (previous.invalid.length) form.querySelector('.calc-button').click();
           return;
         }
         const example = location.hash.startsWith(scenario) && readExample(location.hash);
@@ -181,6 +221,7 @@
         const cashNote = document.createElement('p'); cashNote.textContent = 'Cuenta las fechas de pago del mes. Estas sumas suponen depósitos constantes del importe capturado: no son un mes de 30 días ni un promedio anual. Si capturaste bruto, tampoco representan el dinero neto que llegará a tu cuenta.'; details.append(cashNote);
       }
       result.querySelector('.result-actions').before(details);
+      if (weeklyMonths.length) details.before(weeklyCalendar(exact, money(salary.valueAsNumber)));
       // Preserve common result row semantics for history, CSV, comparison and sharing.
       const grid = result.querySelector('.result-grid');
       if (weeklyMonths.length) grid.classList.add('salary-weekly-grid');

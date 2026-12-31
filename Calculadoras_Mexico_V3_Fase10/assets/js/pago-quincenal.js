@@ -1,6 +1,7 @@
 /* Ordinary gross pay by period. No tax, subsidy, social-security or payroll engine. */
 (function (root) {
   'use strict';
+  const divisors = Object.freeze({mensual: 30, semanal: 7, diario: 1});
   function pesos(cents) {
     return `${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`;
   }
@@ -8,22 +9,25 @@
     if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0 || amount > 1e12) {
       throw new RangeError('Ingresa un salario bruto mayor que cero y de hasta 1,000,000,000,000 MXN.');
     }
-    if (!['mensual', 'diario'].includes(period)) throw new RangeError('Selecciona Mensual o Diario.');
+    if (!Object.hasOwn(divisors, period)) throw new RangeError('Selecciona Mensual, Semanal o Diario.');
     if (Number(amount.toFixed(2)) !== amount) throw new RangeError('Escribe el salario con un máximo de dos decimales.');
-    const daily = period === 'mensual' ? amount / 30 : amount;
-    const monthly = period === 'mensual' ? amount : amount * 30;
-    const quincenal = period === 'mensual' ? amount / 2 : amount * 15, catorcenal = daily * 14;
-    // A series of identical deposits repeats the payable cent amount at each payment.
+    const daily = amount / divisors[period];
+    const monthly = period === 'mensual' ? amount : daily * 30;
+    const quincenal = period === 'mensual' ? amount / 2 : daily * 15, catorcenal = daily * 14;
+    // Round each final amount once. Never multiply a daily rate rounded to cents.
     const cents = BigInt(Math.round(amount * 100));
-    const halfMonth = period === 'mensual' ? (cents + 1n) / 2n : cents * 15n;
-    const fortnight = period === 'mensual' ? (cents * 14n + 15n) / 30n : cents * 14n;
+    const divisor = BigInt(divisors[period]);
+    const forDays = n => (cents * BigInt(n) + divisor / 2n) / divisor;
+    const halfMonth = forDays(15), fortnight = forDays(14);
+    const dayAmounts = Array.from({length: 16}, (_, i) => pesos(forDays(i + 1)));
+    const monthlyAmount = pesos(forDays(30));
     const payments = [[24, halfMonth], [26, fortnight], [27, fortnight]].map(([count, installment]) => ({
       count, amount: pesos(installment), total: pesos(BigInt(count) * installment)
     }));
-    const dailyAmount = pesos(period === 'mensual' ? (cents + 15n) / 30n : cents);
+    const dailyAmount = dayAmounts[0];
     // For an odd number of cents, also show a split that preserves the monthly total.
     const remainderPayment = period === 'mensual' && cents % 2n ? pesos(cents - halfMonth) : null;
-    return {monthly, daily, quincenal, catorcenal, payments, dailyAmount, remainderPayment,
+    return {monthly, daily, quincenal, catorcenal, payments, dailyAmount, monthlyAmount, dayAmounts, remainderPayment,
       payments24: Number(payments[0].total), payments26: Number(payments[1].total), payments27: Number(payments[2].total)};
   }
   if (typeof module === 'object' && module.exports) module.exports = {calculate};
@@ -41,6 +45,43 @@
     // Old shared links predate this selector and always mean monthly gross pay.
     // common.js restores controls first, then schedules the automatic calculation.
     if (params.has('salario') && !params.has('periodo')) period.value = 'mensual';
+    const preview = document.getElementById('qn-preview-pay');
+    const formulas = {mensual: 'Mensual ÷ 2', semanal: 'Semanal ÷ 7 × 15', diario: 'Diario × 15'};
+    function syncPeriod() {
+      const valid = Object.hasOwn(divisors, period.value);
+      const amount = valid && salary.validity.valid
+        ? ` = ${CM_MONEY_FORMAT.format(calculate(salary.valueAsNumber, period.value).payments[0].amount)} brutos` : '';
+      preview.textContent = valid ? formulas[period.value] + amount : 'Elige el periodo del salario.';
+    }
+    syncPeriod();
+    period.addEventListener('change', syncPeriod);
+    document.querySelector('[data-form-reset]')?.addEventListener('click', () => setTimeout(() => {
+      syncPeriod();
+      document.getElementById('salario-error')?.remove();
+      salary.setAttribute('aria-describedby', 'quincenal-input-help');
+    }, 0));
+
+    function partialPay(r) {
+      const panel = document.getElementById('days-to-pay').content.firstElementChild.cloneNode(true);
+      const days = panel.querySelector('[data-days]');
+      for (let n = 1; n <= r.dayAmounts.length; n++) {
+        days.add(new Option(n === 1 ? '1 día' : `${n} días`, String(n), n === 15, n === 15));
+      }
+      function update() {
+        const count = Number(days.value);
+        const amount = r.dayAmounts[count - 1];
+        const difference = BigInt(amount.replace('.', '')) - BigInt(r.dayAmounts[14].replace('.', ''));
+        const absolute = pesos(difference < 0n ? -difference : difference);
+        panel.querySelector('[data-sum]').textContent = `${CM_MONEY_FORMAT.format(amount)} brutos por ${days.selectedOptions[0].text}`;
+        panel.querySelector('[data-dates]').textContent = difference === 0n
+          ? 'Mismo importe que la referencia de 15 días.'
+          : `${CM_MONEY_FORMAT.format(absolute)} ${difference < 0n ? 'menos' : 'más'} que la referencia de 15 días.`;
+      }
+      panel.addEventListener('input', event => event.stopPropagation());
+      panel.addEventListener('change', event => { event.stopPropagation(); update(); });
+      update();
+      return panel;
+    }
     // Keep the user's original calculation in this document only. No earnings
     // are added to history.state or the URL when returning from a table example.
     // An in-page jump (for example to ISR) can start a second set of examples.
@@ -50,7 +91,7 @@
       clearTimeout(root.saveCalculatorForm?.timer);
       salary.value = example.get('salario');
       period.value = example.get('periodo') ?? 'mensual';
-      form.requestSubmit();
+      form.querySelector('.calc-button').click();
     }
     root.addEventListener('popstate', event => {
       if (!event.state?.quincenalExample) return;
@@ -63,7 +104,8 @@
         if (previous?.url === destination) {
           salary.value = previous.amount;
           period.value = previous.period;
-          if (previous.ready) form.requestSubmit();
+          syncPeriod();
+          if (previous.ready) form.querySelector('.calc-button').click();
           else {
             for (const field of [salary, period]) {
               if (previous.invalid.includes(field.id)) field.setAttribute('aria-invalid', 'true');
@@ -71,6 +113,7 @@
             }
             result.removeAttribute('data-ready');
             result.replaceChildren(...previous.preview);
+            if (previous.invalid.length) form.querySelector('.calc-button').click();
           }
         } else if (location.hash.startsWith(scenario)) {
           const example = new URLSearchParams(location.hash.slice(scenario.length));
@@ -91,7 +134,7 @@
             event.shiftKey || event.altKey) return;
         const example = new URLSearchParams(link.hash.slice(scenario.length));
         const basis = example.get('periodo');
-        if (!root.saveCalculatorForm || !example.get('salario') || !['mensual', 'diario'].includes(basis)) return;
+        if (!root.saveCalculatorForm || !example.get('salario') || !Object.hasOwn(divisors, basis)) return;
         event.preventDefault();
         if (link.href !== location.href) {
           const ready = result.dataset.ready === 'true';
@@ -113,20 +156,23 @@
     };
     form.addEventListener('submit', event => {
       event.preventDefault();
+      syncPeriod();
       salary.removeAttribute('aria-invalid'); period.removeAttribute('aria-invalid');
       if (!salary.value.trim() || !salary.validity.valid) {
         fail('Escribe un salario bruto mayor que cero y de hasta 1,000,000,000,000 MXN, con hasta dos decimales.', salary); return;
       }
       let r;
       try { r = calculate(Number(salary.value), period.value); }
-      catch (error) { fail(error.message, ['mensual', 'diario'].includes(period.value) ? salary : period); return; }
+      catch (error) { fail(error.message, Object.hasOwn(divisors, period.value) ? salary : period); return; }
       const quincena = CM_MONEY_FORMAT.format(r.payments[0].amount);
       const catorcena = CM_MONEY_FORMAT.format(r.payments[1].amount);
       const operation = period.value === 'mensual'
         ? `${money(Number(salary.value))} mensuales ÷ 2 = ${quincena} por quincena. La referencia diaria usa mensual ÷ 30.`
+        : period.value === 'semanal'
+        ? `${money(salary.valueAsNumber)} semanales ÷ 7 × 15 = ${quincena} por quincena. El mes de referencia tiene 30 días.`
         : `${money(Number(salary.value))} diarios × 15 = ${quincena} por quincena. La referencia mensual usa diario × 30.`;
       showRows([
-        {label: 'Salario mensual', value: money(r.monthly)},
+        {label: period.value === 'semanal' ? 'Referencia de 30 días' : 'Salario mensual', value: CM_MONEY_FORMAT.format(r.monthlyAmount)},
         {label: 'Salario diario', value: CM_MONEY_FORMAT.format(r.dailyAmount)},
         {label: 'Pago quincenal', value: quincena, total: true}
       ], `${operation} Todos los importes son brutos de referencia: no se descuentan ISR, IMSS ni otros conceptos. Los decimales intermedios se conservan; se muestran centavos al final.`);
@@ -167,7 +213,7 @@
       for (const block of result.querySelectorAll('.result-insight, .result-chart, .result-steps, .result-comparison, .result-simulation')) {
         more.append(block);
       }
-      actions.before(more, details, tax);
+      actions.before(partialPay(r), more, details, tax);
       const edit = document.createElement('button');
       edit.type = 'button';
       edit.textContent = 'Editar sueldo';
@@ -177,6 +223,7 @@
       if (matchMedia('(max-width: 800px)').matches) result.scrollIntoView({block: 'start'});
     });
     form.addEventListener('input', () => {
+      syncPeriod();
       if (result.dataset.ready === 'true') {
         result.removeAttribute('data-ready');
         result.textContent = 'Los datos cambiaron. Pulsa Calcular para actualizar tu quincena.';
